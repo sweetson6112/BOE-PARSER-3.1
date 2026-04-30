@@ -1,0 +1,1271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OOC Parser — ICEGATE Bill of Entry</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.4.168/pdf.min.mjs" type="module"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=JetBrains+Mono:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --ink:    #0d0f14;
+  --ink2:   #161920;
+  --ink3:   #1d2129;
+  --border: #252b35;
+  --border2:#2e3545;
+  --lime:   #c8f135;
+  --lime2:  #a8d020;
+  --amber:  #f5c842;
+  --red:    #ff4d4d;
+  --green:  #3ddc84;
+  --text:   #e8edf5;
+  --text2:  #8a93a8;
+  --text3:  #4a5268;
+  --mono:   'JetBrains Mono', monospace;
+  --sans:   'Syne', sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { font-size: 14px; scroll-behavior: smooth; }
+body { font-family: var(--sans); background: var(--ink); color: var(--text); min-height: 100vh; -webkit-font-smoothing: antialiased; }
+
+/* ── Noise texture overlay ── */
+body::before {
+  content: '';
+  position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+  opacity: 0.4;
+}
+
+/* ── Scrollbar ── */
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: var(--ink2); }
+::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 99px; }
+
+/* ── Layout ── */
+.shell { position: relative; z-index: 1; display: flex; flex-direction: column; min-height: 100vh; }
+.topbar {
+  position: sticky; top: 0; z-index: 100;
+  background: rgba(13,15,20,0.88); backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--border);
+  padding: 0 28px;
+  display: flex; align-items: center; justify-content: space-between; height: 56px;
+}
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand-icon {
+  width: 32px; height: 32px; border-radius: 8px;
+  background: var(--lime); display: grid; place-items: center;
+}
+.brand-icon svg { width: 18px; height: 18px; }
+.brand-name { font-size: 16px; font-weight: 700; letter-spacing: -0.5px; color: var(--text); }
+.brand-sub  { font-size: 11px; color: var(--text3); font-family: var(--mono); letter-spacing: 0.5px; }
+.topbar-right { display: flex; align-items: center; gap: 12px; }
+.status-pill {
+  display: flex; align-items: center; gap: 6px;
+  background: var(--ink2); border: 1px solid var(--border);
+  padding: 5px 12px; border-radius: 99px; font-family: var(--mono); font-size: 11px; color: var(--text2);
+}
+.status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 6px var(--green); animation: pulse 2s ease infinite; }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+main { flex: 1; padding: 32px 28px 48px; max-width: 1400px; margin: 0 auto; width: 100%; }
+
+/* ── Upload Screen ── */
+#upload-screen { animation: fadeUp .4s ease both; }
+.hero { text-align: center; padding: 48px 0 40px; }
+.hero-badge {
+  display: inline-flex; align-items: center; gap: 7px;
+  background: rgba(200,241,53,.08); border: 1px solid rgba(200,241,53,.2);
+  color: var(--lime); font-family: var(--mono); font-size: 11px; font-weight: 500;
+  padding: 5px 14px; border-radius: 99px; margin-bottom: 20px; letter-spacing: 0.5px;
+}
+.hero h1 { font-size: clamp(28px,4vw,44px); font-weight: 800; letter-spacing: -1.5px; line-height: 1.1; margin-bottom: 14px; }
+.hero h1 span { color: var(--lime); }
+.hero p { font-size: 15px; color: var(--text2); max-width: 520px; margin: 0 auto; line-height: 1.7; }
+
+.dropzone {
+  border: 2px dashed var(--border2); border-radius: 20px;
+  padding: 64px 32px; text-align: center; cursor: pointer;
+  background: var(--ink2); margin-bottom: 36px;
+  transition: border-color .2s, background .2s, transform .15s;
+  position: relative; overflow: hidden;
+}
+.dropzone::before {
+  content: '';
+  position: absolute; inset: 0;
+  background: radial-gradient(ellipse at 50% 100%, rgba(200,241,53,.06) 0%, transparent 70%);
+  opacity: 0; transition: opacity .3s;
+}
+.dropzone:hover::before, .dropzone.drag::before { opacity: 1; }
+.dropzone:hover, .dropzone.drag { border-color: var(--lime); background: rgba(200,241,53,.03); transform: translateY(-2px); }
+.dz-icon {
+  width: 72px; height: 72px; border-radius: 18px; margin: 0 auto 20px;
+  background: rgba(200,241,53,.1); border: 1px solid rgba(200,241,53,.2);
+  display: grid; place-items: center; transition: transform .2s;
+}
+.dropzone:hover .dz-icon { transform: scale(1.08); }
+.dz-title { font-size: 18px; font-weight: 700; margin-bottom: 6px; letter-spacing: -.3px; }
+.dz-sub   { font-size: 13px; color: var(--text2); margin-bottom: 6px; }
+.dz-hint  { font-family: var(--mono); font-size: 11px; color: var(--text3); letter-spacing: .3px; }
+#file-input { display: none; }
+
+.feature-row { display: grid; grid-template-columns: repeat(auto-fit,minmax(220px,1fr)); gap: 14px; }
+.feat {
+  background: var(--ink2); border: 1px solid var(--border);
+  border-radius: 14px; padding: 20px;
+  transition: border-color .2s, transform .15s;
+}
+.feat:hover { border-color: var(--border2); transform: translateY(-1px); }
+.feat-num  { font-family: var(--mono); font-size: 11px; color: var(--lime); margin-bottom: 10px; font-weight: 500; }
+.feat-title{ font-size: 13px; font-weight: 700; margin-bottom: 6px; letter-spacing: -.2px; }
+.feat-desc { font-size: 12px; color: var(--text2); line-height: 1.6; }
+
+/* ── Loader ── */
+#loader-screen { display:none; place-items:center; min-height:400px; flex-direction:column; gap:20px; }
+.loader-ring {
+  width: 52px; height: 52px;
+  border: 3px solid var(--border2);
+  border-top-color: var(--lime);
+  border-radius: 50%;
+  animation: spin .7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.loader-title { font-size: 16px; font-weight: 600; }
+.loader-sub   { font-family: var(--mono); font-size: 12px; color: var(--text2); }
+.loader-steps { display:flex; flex-direction:column; gap:8px; width:300px; }
+.lstep {
+  display: flex; align-items: center; gap: 10px;
+  font-family: var(--mono); font-size: 12px; color: var(--text3);
+  transition: color .3s;
+}
+.lstep.active { color: var(--lime); }
+.lstep.done   { color: var(--green); }
+.lstep-dot {
+  width: 8px; height: 8px; border-radius: 50%; background: var(--border2); flex-shrink: 0;
+  transition: background .3s;
+}
+.lstep.active .lstep-dot { background: var(--lime); box-shadow: 0 0 8px var(--lime); animation: pulse 1s infinite; }
+.lstep.done   .lstep-dot { background: var(--green); }
+
+/* ── Error Screen ── */
+#error-screen { display:none; place-items:center; min-height:400px; flex-direction:column; gap:16px; text-align:center; }
+.err-icon { width:60px;height:60px;border-radius:50%;background:rgba(255,77,77,.12);border:1px solid rgba(255,77,77,.3);display:grid;place-items:center;font-size:26px;font-weight:700;color:var(--red); }
+.err-title { font-size:20px;font-weight:700;color:var(--text); }
+.err-msg   { font-size:13px;color:var(--text2);max-width:420px;line-height:1.6; }
+
+/* ── Dashboard ── */
+#dash-screen { display:none; animation: fadeUp .4s ease both; }
+
+@keyframes fadeUp { from{opacity:0;transform:translateY(14px)} to{opacity:1;transform:translateY(0)} }
+
+.dash-topbar {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 16px; margin-bottom: 20px; flex-wrap: wrap;
+}
+.dash-title-row { display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+.dash-be   { font-size: 26px; font-weight: 800; letter-spacing: -1px; }
+.dash-date-tag {
+  font-family: var(--mono); font-size: 12px;
+  background: var(--ink2); border: 1px solid var(--border);
+  padding: 4px 12px; border-radius: 99px; color: var(--text2);
+}
+.dash-file { font-family: var(--mono); font-size: 11px; color: var(--text3); margin-top: 5px; }
+.dash-actions { display:flex; gap:10px; flex-shrink:0; align-items:center; }
+
+.btn-lime {
+  background: var(--lime); color: var(--ink); border: none;
+  padding: 9px 20px; border-radius: 8px; font-family: var(--sans);
+  font-size: 13px; font-weight: 700; cursor: pointer;
+  transition: opacity .15s, transform .1s; letter-spacing: -.2px;
+}
+.btn-lime:hover { opacity: .88; transform: translateY(-1px); }
+.btn-ghost {
+  background: transparent; color: var(--text2); border: 1px solid var(--border2);
+  padding: 9px 20px; border-radius: 8px; font-family: var(--sans);
+  font-size: 13px; font-weight: 500; cursor: pointer;
+  transition: border-color .15s, color .15s;
+}
+.btn-ghost:hover { border-color: var(--text2); color: var(--text); }
+
+/* ── Verify Bar ── */
+.verify-bar {
+  background: var(--ink2); border: 1px solid var(--border);
+  border-radius: 12px; padding: 13px 20px;
+  display: flex; align-items: center; gap: 6px 24px;
+  margin-bottom: 20px; flex-wrap: wrap;
+}
+.vb-label { font-family: var(--mono); font-size: 10px; color: var(--text3); letter-spacing: .8px; text-transform: uppercase; margin-right: 4px; }
+.vchip {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 12px; padding: 4px 12px;
+  border-radius: 99px; border: 1px solid transparent;
+  font-family: var(--mono);
+}
+.vchip.ok   { background: rgba(61,220,132,.08); border-color: rgba(61,220,132,.2); color: var(--green); }
+.vchip.fail { background: rgba(255,77,77,.08);  border-color: rgba(255,77,77,.2);  color: var(--red); }
+.vchip.na   { background: rgba(138,147,168,.08); border-color: rgba(138,147,168,.2); color: var(--text3); }
+.vchip-dot  { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+/* ── KPI Grid ── */
+.kpi-grid {
+  display: grid; grid-template-columns: repeat(auto-fit,minmax(140px,1fr));
+  gap: 12px; margin-bottom: 20px;
+}
+.kpi {
+  background: var(--ink2); border: 1px solid var(--border);
+  border-radius: 12px; padding: 16px 18px;
+  transition: border-color .2s;
+}
+.kpi:hover { border-color: var(--border2); }
+.kpi-label { font-family: var(--mono); font-size: 10px; color: var(--text3); letter-spacing: .5px; text-transform: uppercase; margin-bottom: 7px; }
+.kpi-value { font-size: 20px; font-weight: 700; color: var(--text); letter-spacing: -.5px; }
+.kpi-value.mono { font-family: var(--mono); font-size: 14px; letter-spacing: 0; }
+.kpi-sub   { font-size: 11px; color: var(--text3); margin-top: 3px; font-family: var(--mono); }
+
+/* ── Tabs ── */
+.tabs {
+  display: flex; border-bottom: 1px solid var(--border);
+  margin-bottom: 24px; gap: 2px;
+}
+.tab-btn {
+  padding: 10px 20px; background: none; border: none;
+  border-bottom: 2px solid transparent; margin-bottom: -1px;
+  font-family: var(--sans); font-size: 13px; font-weight: 600;
+  color: var(--text3); cursor: pointer; letter-spacing: -.2px;
+  transition: color .15s, border-color .15s;
+}
+.tab-btn:hover  { color: var(--text2); }
+.tab-btn.active { color: var(--lime);  border-bottom-color: var(--lime); }
+
+.tab-panel { display: none; }
+.tab-panel.active { display: block; animation: fadeUp .3s ease both; }
+
+/* ── Info Grid ── */
+.info-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(280px,1fr)); gap: 14px; margin-bottom: 14px; }
+.ibox {
+  background: var(--ink2); border: 1px solid var(--border);
+  border-radius: 12px; padding: 18px; overflow: hidden;
+}
+.ibox-title {
+  font-family: var(--mono); font-size: 10px; color: var(--lime);
+  letter-spacing: 1px; text-transform: uppercase; margin-bottom: 14px;
+  padding-bottom: 10px; border-bottom: 1px solid var(--border);
+}
+.irow {
+  display: flex; justify-content: space-between; align-items: baseline;
+  padding: 5px 0; border-bottom: 1px solid rgba(255,255,255,.03);
+  gap: 16px;
+}
+.irow:last-child { border-bottom: none; }
+.ikey { font-size: 11px; color: var(--text2); flex-shrink: 0; }
+.ival { font-size: 12px; font-weight: 600; color: var(--text); text-align: right; word-break: break-all; }
+.ival.mono { font-family: var(--mono); font-size: 11px; }
+.ival.ok   { color: var(--green); }
+.ival.fail { color: var(--red); }
+.idivider  { border: none; border-top: 1px solid var(--border); margin: 10px 0; }
+.iempty    { font-family: var(--mono); font-size: 11px; color: var(--text3); padding: 6px 0; }
+
+/* ── Table Section ── */
+.toolbar {
+  display: flex; gap: 10px; align-items: center;
+  margin-bottom: 14px; flex-wrap: wrap;
+}
+.search-box {
+  background: var(--ink2); border: 1px solid var(--border2);
+  border-radius: 8px; padding: 8px 14px; color: var(--text);
+  font-family: var(--mono); font-size: 12px; outline: none; width: 280px;
+  transition: border-color .15s;
+}
+.search-box::placeholder { color: var(--text3); }
+.search-box:focus { border-color: var(--lime); }
+.filter-sel {
+  background: var(--ink2); border: 1px solid var(--border2);
+  border-radius: 8px; padding: 8px 14px; color: var(--text);
+  font-family: var(--mono); font-size: 12px; outline: none; cursor: pointer;
+}
+.filter-sel option { background: var(--ink2); }
+.t-count { font-family: var(--mono); font-size: 11px; color: var(--text3); margin-left: auto; }
+
+.table-shell {
+  background: var(--ink2); border: 1px solid var(--border);
+  border-radius: 12px; overflow: hidden; margin-bottom: 14px;
+}
+.table-scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 12px; }
+thead tr { background: var(--ink3); }
+th {
+  padding: 11px 14px; text-align: left;
+  font-family: var(--mono); font-size: 10px; color: var(--text3);
+  text-transform: uppercase; letter-spacing: .6px; white-space: nowrap;
+  border-bottom: 1px solid var(--border); font-weight: 500;
+}
+th.r, td.r { text-align: right; }
+th.sortable { cursor: pointer; user-select: none; transition: color .15s; }
+th.sortable:hover { color: var(--text2); }
+th.sorted   { color: var(--lime); }
+.sarr { font-size: 9px; margin-left: 3px; opacity: .6; }
+th.sorted .sarr { opacity: 1; }
+
+td {
+  padding: 9px 14px; border-bottom: 1px solid rgba(255,255,255,.03);
+  color: var(--text2); vertical-align: top;
+}
+tr:last-child td { border-bottom: none; }
+tbody tr:hover td { background: rgba(255,255,255,.015); }
+tfoot td {
+  border-top: 1px solid var(--border); border-bottom: none;
+  background: var(--ink3); color: var(--text); font-weight: 600;
+}
+td.mono-sm { font-family: var(--mono); font-size: 11px; color: var(--text); }
+td.desc-col { max-width: 320px; word-break: break-word; color: var(--text); }
+td.num-col  { font-family: var(--mono); font-size: 11px; }
+td.center   { text-align: center; color: var(--text); font-weight: 600; }
+
+.pill {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 26px; padding: 2px 8px; border-radius: 5px;
+  font-family: var(--mono); font-size: 10px; font-weight: 600;
+}
+.cur-tag {
+  font-family: var(--mono); font-size: 10px; font-weight: 600;
+  background: var(--ink3); border: 1px solid var(--border2);
+  color: var(--text2); padding: 2px 8px; border-radius: 4px;
+}
+
+/* ── Pagination ── */
+.pagination {
+  display: flex; align-items: center; justify-content: center;
+  gap: 5px; padding: 8px 0;
+}
+.pager {
+  min-width: 32px; padding: 5px 8px;
+  background: var(--ink2); border: 1px solid var(--border2);
+  border-radius: 6px; color: var(--text2); font-family: var(--mono); font-size: 11px;
+  cursor: pointer; transition: all .1s; text-align: center;
+}
+.pager:hover:not(:disabled)  { border-color: var(--lime); color: var(--lime); }
+.pager.active { background: var(--lime); color: var(--ink); border-color: var(--lime); font-weight: 700; }
+.pager:disabled { opacity: .3; cursor: default; }
+.pg-info { font-family: var(--mono); font-size: 11px; color: var(--text3); margin-left: 8px; }
+
+/* ── Footer ── */
+.footer {
+  border-top: 1px solid var(--border); padding: 16px 28px;
+  display: flex; align-items: center; justify-content: center; gap: 12px;
+  font-family: var(--mono); font-size: 11px; color: var(--text3); flex-wrap: wrap;
+}
+.footer-sep { color: var(--border2); }
+
+@media (max-width: 640px) {
+  main { padding: 20px 16px 40px; }
+  .topbar { padding: 0 16px; }
+  .hero { padding: 28px 0 28px; }
+  .hero h1 { font-size: 26px; }
+  .kpi-grid { grid-template-columns: 1fr 1fr; }
+  .info-grid { grid-template-columns: 1fr; }
+  .dash-topbar { flex-direction: column; }
+  .search-box { width: 100%; }
+}
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <!-- Top Bar -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon">
+        <svg viewBox="0 0 18 18" fill="none">
+          <path d="M2 4h14M2 9h9M2 14h11" stroke="#0d0f14" stroke-width="2" stroke-linecap="round"/>
+          <circle cx="14.5" cy="13.5" r="2.5" stroke="#0d0f14" stroke-width="1.8"/>
+          <path d="M13.5 13.5l.8.8 1.5-1.5" stroke="#0d0f14" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-name">OOC Parser</div>
+        <div class="brand-sub">ICEGATE · Bill of Entry</div>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <div class="status-pill">
+        <span class="status-dot"></span>
+        Client-side · Zero Upload
+      </div>
+    </div>
+  </header>
+
+  <main>
+
+    <!-- ══ UPLOAD SCREEN ══ -->
+    <div id="upload-screen">
+      <div class="hero">
+        <div class="hero-badge">
+          <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><circle cx="5" cy="5" r="4" fill="#c8f135" opacity=".3"/><circle cx="5" cy="5" r="2" fill="#c8f135"/></svg>
+          ICEGATE OOC Document Parser
+        </div>
+        <h1>Parse any <span>OOC</span> Bill of Entry<br>in seconds</h1>
+        <p>Drop an ICEGATE-generated PDF — extract every field from all sections instantly. No server. No signup. All processing happens in your browser.</p>
+      </div>
+
+      <div class="dropzone" id="dropzone" onclick="document.getElementById('file-input').click()">
+        <input type="file" id="file-input" accept=".pdf">
+        <div class="dz-icon">
+          <svg width="36" height="36" viewBox="0 0 36 36" fill="none">
+            <path d="M18 6v18M10 16l8-10 8 10" stroke="#c8f135" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M6 28h24" stroke="#c8f135" stroke-width="2.5" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="dz-title">Drop your OOC PDF here</div>
+        <div class="dz-sub">or click anywhere in this area to browse</div>
+        <div class="dz-hint">Supports all ICEGATE-generated OOC Bill of Entry PDFs</div>
+      </div>
+
+      <div class="feature-row">
+        <div class="feat"><div class="feat-num">01</div><div class="feat-title">All Sections Extracted</div><div class="feat-desc">Part I header, Status, Duty Summary, Manifest, Container, Invoices, and all Part III line items with assess values and duties.</div></div>
+        <div class="feat"><div class="feat-num">02</div><div class="feat-title">Auto Verification</div><div class="feat-desc">Cross-checks item count, sum of Assess Values, and sum of Total Duties against the header totals — flags mismatches instantly.</div></div>
+        <div class="feat"><div class="feat-num">03</div><div class="feat-title">Excel Export</div><div class="feat-desc">Download a full multi-sheet workbook: Summary, Invoice Details, and all 379+ line items with correct grouping by invoice.</div></div>
+        <div class="feat"><div class="feat-num">04</div><div class="feat-title">100% Private</div><div class="feat-desc">PDF is processed entirely in your browser using pdf.js. No bytes are sent to any server, ever.</div></div>
+      </div>
+    </div>
+
+    <!-- ══ LOADER SCREEN ══ -->
+    <div id="loader-screen" style="display:none; flex-direction:column; align-items:center; justify-content:center; min-height:400px; gap:20px;">
+      <div class="loader-ring"></div>
+      <div>
+        <div class="loader-title" id="loader-title">Reading PDF…</div>
+        <div class="loader-sub" id="loader-sub">Initialising parser</div>
+      </div>
+      <div class="loader-steps">
+        <div class="lstep" id="step-read"><span class="lstep-dot"></span>Extract text from PDF pages</div>
+        <div class="lstep" id="step-header"><span class="lstep-dot"></span>Parse Part I — Summary & Status</div>
+        <div class="lstep" id="step-manifest"><span class="lstep-dot"></span>Parse Manifest & Container</div>
+        <div class="lstep" id="step-invoices"><span class="lstep-dot"></span>Parse Invoice Details</div>
+        <div class="lstep" id="step-items"><span class="lstep-dot"></span>Parse Part III — All Items</div>
+        <div class="lstep" id="step-verify"><span class="lstep-dot"></span>Verify totals</div>
+      </div>
+    </div>
+
+    <!-- ══ ERROR SCREEN ══ -->
+    <div id="error-screen" style="display:none; flex-direction:column; align-items:center; justify-content:center; min-height:400px; gap:16px; text-align:center;">
+      <div class="err-icon">!</div>
+      <div class="err-title">Parsing Failed</div>
+      <div class="err-msg" id="err-msg">Could not parse this PDF.</div>
+      <button class="btn-lime" onclick="resetApp()">← Try Again</button>
+    </div>
+
+    <!-- ══ DASHBOARD SCREEN ══ -->
+    <div id="dash-screen" style="display:none;">
+
+      <div class="dash-topbar">
+        <div>
+          <div class="dash-title-row">
+            <div class="dash-be" id="d-be-no">BE —</div>
+            <div class="dash-date-tag" id="d-be-date">—</div>
+          </div>
+          <div class="dash-file" id="d-filename"></div>
+        </div>
+        <div class="dash-actions">
+          <button class="btn-ghost" onclick="resetApp()">← New File</button>
+          <button class="btn-lime"  onclick="exportExcel()">↓ Export Excel</button>
+        </div>
+      </div>
+
+      <!-- Verify Bar -->
+      <div class="verify-bar">
+        <span class="vb-label">Verification</span>
+        <div class="vchip" id="vc-items"><span class="vchip-dot"></span><span id="vc-items-text">Items —</span></div>
+        <div class="vchip" id="vc-av"><span class="vchip-dot"></span><span id="vc-av-text">Assess Val —</span></div>
+        <div class="vchip" id="vc-duty"><span class="vchip-dot"></span><span id="vc-duty-text">Total Duty —</span></div>
+      </div>
+
+      <!-- KPIs -->
+      <div class="kpi-grid" id="kpi-grid"></div>
+
+      <!-- Tabs -->
+      <div class="tabs">
+        <button class="tab-btn active" onclick="switchTab('summary', this)">Summary</button>
+        <button class="tab-btn" onclick="switchTab('invoices', this)" id="tab-inv-btn">Invoices</button>
+        <button class="tab-btn" onclick="switchTab('items', this)"    id="tab-items-btn">Items</button>
+      </div>
+
+      <!-- Summary Panel -->
+      <div class="tab-panel active" id="panel-summary">
+        <div class="info-grid" id="summary-grid"></div>
+      </div>
+
+      <!-- Invoices Panel -->
+      <div class="tab-panel" id="panel-invoices">
+        <div class="table-shell">
+          <div class="table-scroll">
+            <table>
+              <thead><tr>
+                <th>S.No</th><th>Invoice No</th>
+                <th class="r">Inv Amount</th><th>Currency</th>
+                <th class="r">Items</th>
+                <th class="r">Assess Val (₹)</th>
+                <th class="r">Total Duty (₹)</th>
+              </tr></thead>
+              <tbody id="inv-tbody"></tbody>
+              <tfoot><tr>
+                <td colspan="4"><strong>Total</strong></td>
+                <td class="r" id="inv-foot-items"></td>
+                <td class="r" id="inv-foot-av"></td>
+                <td class="r" id="inv-foot-duty"></td>
+              </tr></tfoot>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Items Panel -->
+      <div class="tab-panel" id="panel-items">
+        <div class="toolbar">
+          <input class="search-box" id="item-search" placeholder="Search description, CTH, invoice…" oninput="filterItems()">
+          <select class="filter-sel" id="item-inv-filter" onchange="filterItems()">
+            <option value="">All Invoices</option>
+          </select>
+          <span class="t-count" id="item-count-label">— items</span>
+        </div>
+        <div class="table-shell">
+          <div class="table-scroll">
+            <table>
+              <thead><tr>
+                <th class="sortable" data-key="invsno">Inv <span class="sarr">↕</span></th>
+                <th class="sortable" data-key="itemsn">Item <span class="sarr">↕</span></th>
+                <th>CTH</th>
+                <th>Item Description</th>
+                <th class="r sortable" data-key="assessValue">Assess Val (₹) <span class="sarr">↕</span></th>
+                <th class="r sortable" data-key="totalDuty">Total Duty (₹) <span class="sarr">↕</span></th>
+              </tr></thead>
+              <tbody id="item-tbody"></tbody>
+              <tfoot><tr>
+                <td colspan="4"><strong id="item-foot-label">Subtotal</strong></td>
+                <td class="r" id="item-foot-av"></td>
+                <td class="r" id="item-foot-duty"></td>
+              </tr></tfoot>
+            </table>
+          </div>
+        </div>
+        <div class="pagination" id="item-pagination"></div>
+      </div>
+
+    </div>
+  </main>
+
+  <footer class="footer">
+    <span>OOC Parser</span>
+    <span class="footer-sep">·</span>
+    <span>Supports all ICEGATE OOC Bill of Entry PDFs</span>
+    <span class="footer-sep">·</span>
+    <span>100% client-side — your documents never leave your device</span>
+  </footer>
+</div>
+
+<script type="module">
+// ─────────────────────────────────────────────────────────────────────────────
+//  ICEGATE OOC PDF PARSER
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Configure pdf.js worker from CDN
+const pdfjsLib = await import('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.4.168/pdf.min.mjs');
+pdfjsLib.GlobalWorkerOptions.workerSrc =
+  'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.4.168/pdf.worker.min.mjs';
+
+// ── State ────────────────────────────────────────────────────────────────────
+let STATE = { parsed: null, items: [], filteredItems: [], sortKey: 'invsno', sortDir: 1, page: 1 };
+const PAGE_SIZE = 50;
+
+const PILL_COLORS = [
+  '#c8f135','#3ddc84','#f5c842','#60a5fa','#f97316',
+  '#a78bfa','#fb7185','#22d3ee','#4ade80'
+];
+
+// ── Pill HTML ────────────────────────────────────────────────────────────────
+function makePill(n, text) {
+  const c = PILL_COLORS[(n - 1) % PILL_COLORS.length];
+  return `<span class="pill" style="background:${c}20;color:${c};border:1px solid ${c}40">${text}</span>`;
+}
+
+// ── Number formatters ────────────────────────────────────────────────────────
+const inr  = n => n != null ? '₹' + Number(n).toLocaleString('en-IN', {minimumFractionDigits:2,maximumFractionDigits:2}) : '—';
+const num  = s => s == null ? null : parseFloat(String(s).replace(/,/g, ''));
+const r2   = n => Math.round(n * 100) / 100;
+
+// ── Step progress ────────────────────────────────────────────────────────────
+function setStep(id, state) {
+  const el = document.getElementById('step-' + id);
+  if (!el) return;
+  el.className = 'lstep ' + state;
+}
+function setLoaderText(title, sub) {
+  document.getElementById('loader-title').textContent = title;
+  document.getElementById('loader-sub').textContent   = sub;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  PDF TEXT EXTRACTION
+// ─────────────────────────────────────────────────────────────────────────────
+async function extractText(file) {
+  const buf  = await file.arrayBuffer();
+  const pdf  = await pdfjsLib.getDocument({ data: buf }).promise;
+  const pages = [];
+
+  for (let p = 1; p <= pdf.numPages; p++) {
+    const page    = await pdf.getPage(p);
+    const content = await page.getTextContent();
+
+    // Sort by Y descending (top→bottom), then X ascending (left→right)
+    const sorted = content.items
+      .filter(i => i.str.trim())
+      .sort((a, b) => {
+        const dy = Math.round(b.transform[5]) - Math.round(a.transform[5]);
+        return Math.abs(dy) > 4 ? dy : a.transform[4] - b.transform[4];
+      });
+
+    // Group into lines by Y coordinate
+    const lines = [];
+    let curY = null, curLine = [];
+    for (const item of sorted) {
+      const y = Math.round(item.transform[5]);
+      if (curY === null || Math.abs(y - curY) > 4) {
+        if (curLine.length) lines.push(curLine.map(i => i.str).join(' '));
+        curLine = [item]; curY = y;
+      } else {
+        curLine.push(item);
+      }
+    }
+    if (curLine.length) lines.push(curLine.map(i => i.str).join(' '));
+    pages.push(lines.join('\n'));
+  }
+  return pages.join('\n');
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  FIELD PARSERS
+// ─────────────────────────────────────────────────────────────────────────────
+function first(text, rx) { const m = text.match(rx); return m ? (m[1] || m[0]).trim() : null; }
+
+function parseHeader(text) {
+  const portCode = first(text, /Port\s*Code[\s\S]{0,80}?(IN[A-Z]{3,4}\d?)/i) || first(text, /\b(IN[A-Z]{3,4}\d?)\b/);
+  const beNo     = first(text, /BE\s*No\s+(\d{6,10})/i);
+  const beDate   = first(text, /BE\s*Date\s+([\d\/]+)/i);
+  const beType   = first(text, /BE\s*Type\s+(\w)/i);
+  const iec      = first(text, /IEC\/Br[\s\S]{0,60}?(\d{10}\/\d+)/i);
+  const gstin    = first(text, /GSTIN\/TYPE[\s\S]{0,80}?([A-Z\d]{15}\/[A-Z])/i) || first(text, /GSTIN[\s\S]{0,60}?([A-Z\d]{15})/i);
+  const cbCode   = first(text, /CB\s*CODE[\s\S]{0,80}?([A-Z\d]{14,20})/i);
+  const portName = first(text, /PORT\s*:\s*([A-Z][\w\s]+?)(?:\s{3,}|Nos)/i);
+  const beNum    = first(text, /\b(BE\d{14,16})\b/i);
+
+  const invM    = text.match(/Nos\s+(\d+)\s+(\d+)\s+(\d+)/);
+  const invCount  = invM ? parseInt(invM[1]) : null;
+  const itemCount = invM ? parseInt(invM[2]) : null;
+  const contCount = invM ? parseInt(invM[3]) : null;
+
+  const pkgM = text.match(/PKG\s+([\d,]+)\s+G\.?WT\s*\(KGS\)\s*([\d.]+)/i);
+  const pkg  = pkgM ? pkgM[1].replace(/,/g,'') : null;
+  const gw   = pkgM ? pkgM[2] : null;
+
+  const beTypeFull = first(text, /BILL OF ENTRY FOR\s+([A-Z\s]+?(?:BE))/i) || 'HOME CONSUMPTION BE';
+
+  return { portCode, portName, beNo, beDate, beType, iec, gstin, cbCode, invCount, itemCount, contCount, pkg, gw, beTypeFull, beNum };
+}
+
+function parseStatus(text) {
+  return {
+    countryOrigin:      first(text, /13\.COUNTRY\s+OF\s+ORIGIN\s+([A-Z][A-Z\s]+?)(?:\s{3,}|14\.)/i)?.trim(),
+    countryConsignment: first(text, /14\.COUNTRY\s+OF\s+CONSIGNMENT\s+([A-Z][A-Z\s]+?)(?:\s{3,}|15\.|$)/im)?.trim(),
+    portLoading:        first(text, /15\.PORT\s+OF\s+LOADING\s+([\w]+(?:\s+[\w]+)?)/i)?.trim(),
+    portShipment:       first(text, /16\.PORT\s+OF\s+SHIPMENT\s+([\w]+(?:\s+[\w]+)?)/i)?.trim(),
+  };
+}
+
+function parseDutySummary(text, lines) {
+  // Row 1: BCD ACD SWS NCCD ADD CVD ... IGST G.CESS TOT.ASS.VAL
+  let bcd, acd, sws, igst, gCess, totAssVal;
+  const hdr1 = lines.findIndex(l => /1\.BCD\s+2\.ACD/i.test(l));
+  if (hdr1 !== -1) {
+    for (let i = hdr1 + 1; i < Math.min(hdr1 + 10, lines.length); i++) {
+      const ns = (lines[i].match(/[\d,]+\.?\d*/g) || []).filter(n => parseFloat(n) >= 0 && n.length >= 1);
+      if (ns.length >= 3) {
+        bcd = num(ns[0]); acd = num(ns[1]); sws = num(ns[2]);
+        if (ns.length >= 7) igst = num(ns[6]);
+        if (ns.length >= 8) gCess = num(ns[7]);
+        if (ns.length >= 9) totAssVal = num(ns[8]);
+        break;
+      }
+    }
+  }
+  if (!totAssVal) {
+    const m = text.match(/18\.TOT\.?ASS\.?\s*VAL[\s\S]{0,120}?([\d,]+)/i);
+    if (m) totAssVal = num(m[1]);
+  }
+
+  // Row 2: SG SAED ... TOTAL DUTY ... FINE TOT. AMOUNT
+  let totalDuty, fine = 0, totAmount;
+  const hdr2 = lines.findIndex(l => /14\.TOTAL\s+DUTY/i.test(l));
+  if (hdr2 !== -1) {
+    for (let i = hdr2 + 1; i < Math.min(hdr2 + 10, lines.length); i++) {
+      const ns = (lines[i].match(/[\d,]+\.?\d*/g) || []).filter(n => n.length >= 5);
+      if (ns.length >= 1) {
+        totalDuty = num(ns[0]);
+        totAmount = num(ns[ns.length - 1]);
+        if (totAmount && totalDuty && Math.abs(totAmount - totalDuty) > 2) fine = r2(totAmount - totalDuty);
+        break;
+      }
+    }
+  }
+  if (!totAmount) totAmount = num(first(text, /19\.TOT\.?\s*AMOUNT[\s\S]{0,300}?([\d,]+)/i));
+
+  return { bcd, acd, sws, igst, gCess, totalDuty, fine: fine || 0, totAssVal, totAmount };
+}
+
+function parseManifest(text, lines) {
+  let igmNo, igmDate, inwDate, mawbNo, mawbDate, pkg, gw;
+
+  const hdr = lines.findIndex(l => /1\.IGM\s+NO\s+2\.IGM\s+DATE/i.test(l));
+  if (hdr !== -1) {
+    for (let i = hdr + 1; i < Math.min(hdr + 8, lines.length); i++) {
+      const l = lines[i];
+      const m = l.match(/(\d{5,10})\s+([\d\/]+)\s+([\d\/]+)/);
+      if (m) { igmNo = m[1]; igmDate = m[2]; inwDate = m[3]; }
+      const mawbM = l.match(/([A-Z]{3,}[A-Z\d]{5,})\s+([\d\/]+)/);
+      if (mawbM) { mawbNo = mawbM[1]; mawbDate = mawbM[2]; }
+      const pgM = l.match(/(\d{2,4})\s+([\d.]+)\s*$/);
+      if (pgM) { pkg = pgM[1]; gw = pgM[2]; }
+      if (igmNo) break;
+    }
+  }
+  igmNo    = igmNo   || first(text, /1\.IGM\s+NO[\s\S]{0,80}?(\d{5,10})/);
+  igmDate  = igmDate || first(text, /2\.IGM\s+DATE[\s\S]{0,100}?([\d\/]+)/);
+  inwDate  = inwDate || first(text, /3\.INW\s+DATE[\s\S]{0,100}?([\d\/]+)/);
+  mawbNo   = mawbNo  || first(text, /6\.MAWB\s+NO[\s\S]{0,80}?([A-Z]{3,}[A-Z\d]{5,})/);
+  pkg      = pkg     || first(text, /10\.PKG\s+(\d+)/);
+  gw       = gw      || first(text, /11\.GW[\s\S]{0,20}?([\d.]+)/);
+
+  return { igmNo, igmDate, inwDate, mawbNo, mawbDate, pkg, gw };
+}
+
+function parseContainer(text, lines) {
+  const containers = [];
+  const hdr = lines.findIndex(l => /1\.SNO\s+2\.LCL/i.test(l));
+  if (hdr !== -1) {
+    for (let i = hdr + 1; i < Math.min(hdr + 20, lines.length); i++) {
+      const m = lines[i].match(/(\d+)\s+(F|L)\s*(\S*)\s+(\d{5,12})\s+([A-Z]{4}\d{7,})/);
+      if (m) containers.push({ sno: m[1], type: m[2] === 'F' ? 'FCL' : 'LCL', seal: m[4], containerNo: m[5] });
+    }
+  }
+  if (!containers.length) {
+    const m = text.match(/(\d{7,12})\s+([A-Z]{4}\d{7,})/);
+    if (m) containers.push({ sno: '1', type: 'FCL', seal: m[1], containerNo: m[2] });
+  }
+  return containers;
+}
+
+function parseOOCInfo(text) {
+  return {
+    oocNo:   first(text, /OOC\s+NO\.?\s+([\d]+)/i),
+    oocDate: first(text, /OOC\s+DATE\s+([\d\-\/]+)/i),
+  };
+}
+
+function parseExchangeRates(text) {
+  const rates = {};
+  const rx = /1\s+([A-Z]{3})\s*=\s*([\d.]+)\s*INR/g;
+  let m;
+  while ((m = rx.exec(text)) !== null) rates[m[1]] = parseFloat(m[2]);
+  if (!rates['INR']) rates['INR'] = 1;
+  return rates;
+}
+
+function parseInvoices(text, lines) {
+  const invoices = [], seen = new Set();
+  // Find invoice summary section
+  const invSec = lines.findIndex(l => /INVOICE\s+DETAILS\s*-\s*SUMMARY/i.test(l));
+  const contSec = lines.findIndex(l => /CONTAINER\s+DETAILS/i.test(l));
+  const end = contSec > invSec ? contSec : lines.length;
+
+  // Search from a window around invSec
+  const start = Math.max(0, invSec - 5);
+  for (let i = start; i < end; i++) {
+    const l = lines[i];
+    const m = l.match(/\b(\d{1,2})\s+([\w\d\-\/]+(?:FOC\d*)?)\s+([\d,]+\.?\d*)\s+(USD|GBP|EUR|INR|AUD|SGD|JPY|CNY|AED|SAR|CHF|SEK|DKK|NOK)\b/i);
+    if (m) {
+      const sno = parseInt(m[1]);
+      if (!seen.has(m[2]) && sno >= 1 && sno <= 99) {
+        seen.add(m[2]);
+        invoices.push({ sno, invoiceNo: m[2], invAmt: parseFloat(m[3].replace(/,/g,'')), currency: m[4].toUpperCase() });
+      }
+    }
+  }
+  return invoices.sort((a,b) => a.sno - b.sno);
+}
+
+function parseItems(lines) {
+  const items = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    // Match: INVSNO ITEMSN CTH(8digits) CETH description
+    const m = line.match(/^\s*(\d{1,3})\s+(\d{1,4})\s+(\d{8})\s+\S+\s+(.+)/);
+    if (!m) continue;
+    const invsno = parseInt(m[1]);
+    const itemsn = parseInt(m[2]);
+    if (invsno < 1 || invsno > 999 || itemsn < 1 || itemsn > 9999) continue;
+
+    let desc = m[4].trim()
+      .replace(/NOEXCISE\s*/gi, '')
+      .replace(/\s+[NY]\s+[NY]\s+[NY]\s+[NY]\s+[NY]\s*$/i, '')
+      .replace(/\s+A\.\s*$/i, '')
+      .trim();
+
+    // Check next line for description continuation
+    if (i + 1 < lines.length) {
+      const nxt = lines[i+1].trim();
+      if (nxt && /^[A-Z0-9\(\)\-\/\s]+$/.test(nxt) && nxt.length > 5 && !/^\d{8}/.test(nxt) && !/UPI|COO|SNO|PRODN|DUTY/.test(nxt)) {
+        desc = (desc + ' ' + nxt)
+          .replace(/\s+[NY]\s+[NY]\s+[NY]\s+[NY]\s+[NY]\s*$/i, '')
+          .trim();
+      }
+    }
+
+    // Find ASSESS VALUE and TOTAL DUTY (search up to 35 lines ahead)
+    let av = null, td = null;
+    for (let k = i; k < Math.min(i + 35, lines.length); k++) {
+      if (/29\.ASSESS\s+VALUE/i.test(lines[k])) {
+        for (let off = 1; off <= 9; off++) {
+          if (k + off >= lines.length) break;
+          const vm = lines[k + off].trim().match(/([\d,]+\.?\d+)\s+([\d,]+\.?\d+)\s*$/);
+          if (vm) { av = parseFloat(vm[1].replace(/,/g,'')); td = parseFloat(vm[2].replace(/,/g,'')); break; }
+        }
+        break;
+      }
+    }
+    if (av !== null && td !== null) {
+      items.push({ invsno, itemsn, cth: m[3], itemDescription: desc, assessValue: av, totalDuty: td });
+    }
+  }
+  return items;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  MAIN PARSE ORCHESTRATOR
+// ─────────────────────────────────────────────────────────────────────────────
+async function parseOOC(file) {
+  setStep('read', 'active');
+  setLoaderText('Extracting text…', `Reading ${file.name}`);
+  const text  = await extractText(file);
+  const lines = text.split('\n');
+  setStep('read', 'done');
+
+  setStep('header', 'active');
+  setLoaderText('Parsing fields…', 'Part I — Summary & Status');
+  const header  = parseHeader(text);
+  const status  = parseStatus(text);
+  const duty    = parseDutySummary(text, lines);
+  const oocInfo = parseOOCInfo(text);
+  const exRates = parseExchangeRates(text);
+  setStep('header', 'done');
+
+  setStep('manifest', 'active');
+  setLoaderText('Parsing fields…', 'Manifest & Container');
+  const manifest  = parseManifest(text, lines);
+  const container = parseContainer(text, lines);
+  setStep('manifest', 'done');
+
+  setStep('invoices', 'active');
+  setLoaderText('Parsing fields…', 'Invoice Summary');
+  const invoices = parseInvoices(text, lines);
+  setStep('invoices', 'done');
+
+  setStep('items', 'active');
+  setLoaderText('Parsing Part III…', 'Extracting all line items');
+  const items = parseItems(lines);
+  setStep('items', 'done');
+
+  setStep('verify', 'active');
+  setLoaderText('Verifying…', 'Cross-checking totals');
+  const sumAV = r2(items.reduce((s,i) => s + i.assessValue, 0));
+  const sumTD = r2(items.reduce((s,i) => s + i.totalDuty, 0));
+  const verification = {
+    itemsFound:   items.length,
+    itemsExp:     header.itemCount,
+    itemsOk:      header.itemCount != null ? items.length === header.itemCount : null,
+    sumAV, headerAV: duty.totAssVal,
+    avOk: duty.totAssVal != null ? Math.abs(sumAV - duty.totAssVal) < 2 : null,
+    sumTD, headerTD: duty.totAmount,
+    tdOk: duty.totAmount != null ? Math.abs(sumTD - duty.totAmount) < 2 : null,
+  };
+  setStep('verify', 'done');
+
+  return { header, status, duty, manifest, container, oocInfo, exRates, invoices, items, verification };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  RENDER DASHBOARD
+// ─────────────────────────────────────────────────────────────────────────────
+function renderDashboard(parsed, filename) {
+  const { header: h, status: s, duty: d, manifest: mf, container, oocInfo, exRates, invoices, items, verification: v } = parsed;
+
+  // Top bar
+  document.getElementById('d-be-no').textContent   = h.beNo ? 'BE ' + h.beNo : 'Bill of Entry';
+  document.getElementById('d-be-date').textContent  = h.beDate || '—';
+  document.getElementById('d-filename').textContent = filename + (h.portName ? ' · ' + h.portName : '') + (h.portCode ? ' · ' + h.portCode : '');
+
+  // Verify chips
+  function setChip(id, textId, ok, label) {
+    const el = document.getElementById(id);
+    el.className = 'vchip ' + (ok === null ? 'na' : ok ? 'ok' : 'fail');
+    document.getElementById(textId).textContent = label;
+  }
+  setChip('vc-items', 'vc-items-text', v.itemsOk,
+    'Items: ' + v.itemsFound + (v.itemsExp != null ? ' / ' + v.itemsExp : '') + (v.itemsOk ? ' ✓' : v.itemsOk === false ? ' ✗' : ''));
+  setChip('vc-av',   'vc-av-text',   v.avOk,
+    'Assess Val: ' + (v.avOk === null ? 'N/A' : v.avOk ? '✓ Match' : '✗ Mismatch'));
+  setChip('vc-duty', 'vc-duty-text', v.tdOk,
+    'Total Duty: ' + (v.tdOk === null ? 'N/A' : v.tdOk ? '✓ Match' : '✗ Mismatch'));
+
+  // KPIs
+  const kpis = [
+    { label: 'Invoices',      value: h.invCount ?? invoices.length },
+    { label: 'Items',         value: h.itemCount ?? items.length },
+    { label: 'Assess Value',  value: inr(d.totAssVal), mono: true, sub: 'INR' },
+    { label: 'Total Duty',    value: inr(d.totAmount), mono: true, sub: 'INR' },
+    { label: 'Packages',      value: h.pkg ? Number(h.pkg).toLocaleString('en-IN') : '—' },
+    { label: 'GW (KGS)',      value: h.gw ? Number(h.gw).toLocaleString('en-IN') : '—' },
+  ];
+  document.getElementById('kpi-grid').innerHTML = kpis.map(k =>
+    `<div class="kpi">
+      <div class="kpi-label">${k.label}</div>
+      <div class="kpi-value ${k.mono ? 'mono' : ''}">${k.value ?? '—'}</div>
+      ${k.sub ? `<div class="kpi-sub">${k.sub}</div>` : ''}
+    </div>`
+  ).join('');
+
+  // Tab labels
+  document.getElementById('tab-inv-btn').textContent   = `Invoices (${invoices.length})`;
+  document.getElementById('tab-items-btn').textContent = `Items (${items.length})`;
+
+  // Summary grid
+  function ibox(title, rows) {
+    const rowsHtml = rows.map(r => {
+      if (r === 'hr') return '<hr class="idivider">';
+      if (r === null) return '';
+      const [key, val, cls] = Array.isArray(r) ? r : [r.k, r.v, r.cls];
+      return `<div class="irow"><span class="ikey">${key}</span><span class="ival ${cls || ''}">${val || '—'}</span></div>`;
+    }).join('');
+    return `<div class="ibox"><div class="ibox-title">${title}</div>${rowsHtml}</div>`;
+  }
+
+  const contRows = container.length
+    ? container.flatMap((c, idx) => [
+        { k: '4. Seal',          v: `<span class="ival mono">${c.seal}</span>`, cls: '' },
+        { k: '5. Container No',  v: `<span class="ival mono">${c.containerNo}</span>`, cls: '' },
+        { k: 'Type',             v: c.type },
+        ...(idx < container.length - 1 ? ['hr'] : []),
+      ])
+    : [{ k: '', v: '<span class="iempty">No container data found</span>' }];
+
+  const exRateRows = Object.entries(exRates).map(([cur, rate]) => ({ k: `1 ${cur} = INR`, v: rate, cls: 'mono' }));
+
+  document.getElementById('summary-grid').innerHTML = [
+    ibox('Part I — Header', [
+      { k: 'Port Code',       v: h.portCode },
+      { k: 'Port',            v: h.portName },
+      { k: 'BE Number',       v: h.beNo,     cls: 'mono' },
+      { k: 'BE Date',         v: h.beDate },
+      { k: 'BE Type',         v: h.beType + (h.beTypeFull ? ' — ' + h.beTypeFull : '') },
+      { k: 'IEC / Branch',    v: h.iec,      cls: 'mono' },
+      { k: 'GSTIN / Type',    v: h.gstin,    cls: 'mono' },
+      { k: 'CB Code',         v: h.cbCode,   cls: 'mono' },
+      { k: 'Ref No',          v: h.beNum,    cls: 'mono' },
+    ]),
+    ibox('A. Status', [
+      { k: '13. Country of Origin',      v: s.countryOrigin },
+      { k: '14. Country of Consignment', v: s.countryConsignment },
+      { k: '15. Port of Loading',        v: s.portLoading },
+      { k: '16. Port of Shipment',       v: s.portShipment },
+    ]),
+    ibox('C. Duty Summary', [
+      { k: 'BCD',                   v: inr(d.bcd),       cls: 'mono' },
+      { k: 'SWS',                   v: inr(d.sws),       cls: 'mono' },
+      { k: 'IGST',                  v: inr(d.igst),      cls: 'mono' },
+      { k: '14. Total Duty',        v: inr(d.totalDuty), cls: 'mono' },
+      'hr',
+      { k: '17. Fine',              v: inr(d.fine),      cls: 'mono' },
+      { k: '18. Tot. Assess Value', v: inr(d.totAssVal), cls: 'mono' },
+      { k: '19. Tot. Amount',       v: inr(d.totAmount), cls: 'mono' },
+    ]),
+    ibox('D. Manifest Details', [
+      { k: '1. IGM No',    v: mf.igmNo,    cls: 'mono' },
+      { k: '2. IGM Date',  v: mf.igmDate },
+      { k: '3. INW Date',  v: mf.inwDate },
+      { k: '6. MAWB No',   v: mf.mawbNo,   cls: 'mono' },
+      { k: '7. Date',      v: mf.mawbDate },
+      { k: '10. PKG',      v: mf.pkg },
+      { k: '11. GW (KGS)', v: mf.gw },
+    ]),
+    ibox('J. Container Details', contRows),
+    ibox('OOC Info & Exchange Rates', [
+      { k: 'OOC No',   v: oocInfo.oocNo,   cls: 'mono' },
+      { k: 'OOC Date', v: oocInfo.oocDate },
+      'hr',
+      ...exRateRows,
+    ]),
+    ibox('Verification', [
+      { k: 'Items Parsed',        v: v.itemsFound },
+      { k: 'Items Expected',      v: v.itemsExp ?? '—' },
+      { k: 'Items Match',         v: v.itemsOk === null ? 'N/A' : v.itemsOk ? '✓ Yes' : '✗ No', cls: v.itemsOk ? 'ok' : v.itemsOk === false ? 'fail' : '' },
+      'hr',
+      { k: 'Sum Assess Value',    v: inr(v.sumAV),    cls: 'mono' },
+      { k: 'Header Assess Value', v: inr(v.headerAV), cls: 'mono' },
+      { k: 'Match',               v: v.avOk === null ? 'N/A' : v.avOk ? '✓ Yes' : '✗ No', cls: v.avOk ? 'ok' : v.avOk === false ? 'fail' : '' },
+      'hr',
+      { k: 'Sum Total Duty',      v: inr(v.sumTD),    cls: 'mono' },
+      { k: 'Header Total Duty',   v: inr(v.headerTD), cls: 'mono' },
+      { k: 'Match',               v: v.tdOk === null ? 'N/A' : v.tdOk ? '✓ Yes' : '✗ No', cls: v.tdOk ? 'ok' : v.tdOk === false ? 'fail' : '' },
+    ]),
+  ].join('');
+
+  // Invoices table
+  const invTotals = {};
+  items.forEach(it => {
+    if (!invTotals[it.invsno]) invTotals[it.invsno] = { av: 0, td: 0, cnt: 0 };
+    invTotals[it.invsno].av  += it.assessValue;
+    invTotals[it.invsno].td  += it.totalDuty;
+    invTotals[it.invsno].cnt += 1;
+  });
+  document.getElementById('inv-tbody').innerHTML = invoices.map(inv => {
+    const t = invTotals[inv.sno] || { av: 0, td: 0, cnt: 0 };
+    return `<tr>
+      <td>${makePill(inv.sno, inv.sno)}</td>
+      <td class="mono-sm">${inv.invoiceNo}</td>
+      <td class="r num-col">${inv.invAmt.toLocaleString('en-IN',{minimumFractionDigits:2})}</td>
+      <td><span class="cur-tag">${inv.currency}</span></td>
+      <td class="r center">${t.cnt}</td>
+      <td class="r num-col">${inr(r2(t.av))}</td>
+      <td class="r num-col">${inr(r2(t.td))}</td>
+    </tr>`;
+  }).join('');
+  const totalAV = r2(items.reduce((s,i) => s + i.assessValue, 0));
+  const totalTD = r2(items.reduce((s,i) => s + i.totalDuty, 0));
+  document.getElementById('inv-foot-items').textContent = items.length;
+  document.getElementById('inv-foot-av').textContent    = inr(totalAV);
+  document.getElementById('inv-foot-duty').textContent  = inr(totalTD);
+
+  // Items: populate filter
+  const invNos = [...new Set(items.map(i => i.invsno))].sort((a,b) => a-b);
+  const filterSel = document.getElementById('item-inv-filter');
+  filterSel.innerHTML = '<option value="">All Invoices</option>' +
+    invNos.map(n => `<option value="${n}">Invoice ${n}</option>`).join('');
+
+  // Sortable headers
+  document.querySelectorAll('th.sortable').forEach(th => {
+    th.addEventListener('click', () => {
+      const key = th.dataset.key;
+      if (STATE.sortKey === key) STATE.sortDir = -STATE.sortDir;
+      else { STATE.sortKey = key; STATE.sortDir = 1; }
+      STATE.page = 1;
+      document.querySelectorAll('th.sortable').forEach(t => {
+        t.classList.remove('sorted');
+        t.querySelector('.sarr').textContent = '↕';
+      });
+      th.classList.add('sorted');
+      th.querySelector('.sarr').textContent = STATE.sortDir === 1 ? '↑' : '↓';
+      filterItems();
+    });
+  });
+
+  STATE.items = items;
+  filterItems();
+}
+
+// ── Items filtering + pagination ─────────────────────────────────────────────
+window.filterItems = function() {
+  const q   = document.getElementById('item-search').value.toLowerCase();
+  const inv = document.getElementById('item-inv-filter').value;
+  STATE.filteredItems = STATE.items.filter(it => {
+    const mQ = !q || it.itemDescription.toLowerCase().includes(q) || it.cth.includes(q) || String(it.invsno).includes(q);
+    const mI = !inv || String(it.invsno) === inv;
+    return mQ && mI;
+  }).sort((a, b) => (a[STATE.sortKey] > b[STATE.sortKey] ? 1 : -1) * STATE.sortDir);
+  STATE.page = 1;
+  renderItemPage();
+};
+
+function renderItemPage() {
+  const { filteredItems: fi, page } = STATE;
+  const start = (page - 1) * PAGE_SIZE;
+  const slice = fi.slice(start, start + PAGE_SIZE);
+  const sumAV = r2(fi.reduce((s,i) => s + i.assessValue, 0));
+  const sumTD = r2(fi.reduce((s,i) => s + i.totalDuty, 0));
+
+  document.getElementById('item-count-label').textContent = fi.length + ' items';
+  document.getElementById('item-tbody').innerHTML = slice.map(it =>
+    `<tr>
+      <td>${makePill(it.invsno, it.invsno)}</td>
+      <td class="center">${it.itemsn}</td>
+      <td class="mono-sm">${it.cth}</td>
+      <td class="desc-col">${it.itemDescription}</td>
+      <td class="r num-col">${inr(it.assessValue)}</td>
+      <td class="r num-col">${inr(it.totalDuty)}</td>
+    </tr>`
+  ).join('');
+  document.getElementById('item-foot-label').textContent = `Subtotal (${fi.length} items)`;
+  document.getElementById('item-foot-av').textContent    = inr(sumAV);
+  document.getElementById('item-foot-duty').textContent  = inr(sumTD);
+
+  renderPagination(fi.length);
+}
+
+function renderPagination(total) {
+  const totalPages = Math.ceil(total / PAGE_SIZE);
+  const pg = document.getElementById('item-pagination');
+  if (totalPages <= 1) { pg.innerHTML = ''; return; }
+
+  const { page } = STATE;
+  let html = `<button class="pager" ${page===1?'disabled':''} onclick="gotoPage(${page-1})">‹</button>`;
+
+  // Show up to 7 page buttons centred around current page
+  let lo = Math.max(1, page - 3), hi = Math.min(totalPages, lo + 6);
+  if (hi - lo < 6) lo = Math.max(1, hi - 6);
+  for (let n = lo; n <= hi; n++) {
+    html += `<button class="pager ${n===page?'active':''}" onclick="gotoPage(${n})">${n}</button>`;
+  }
+  html += `<button class="pager" ${page===totalPages?'disabled':''} onclick="gotoPage(${page+1})">›</button>`;
+  html += `<span class="pg-info">Page ${page} of ${totalPages}</span>`;
+  pg.innerHTML = html;
+}
+
+window.gotoPage = function(n) {
+  STATE.page = n;
+  renderItemPage();
+  document.getElementById('panel-items').scrollIntoView({ behavior: 'smooth', block: 'start' });
+};
+
+// ── Tab switching ────────────────────────────────────────────────────────────
+window.switchTab = function(name, btn) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('panel-' + name).classList.add('active');
+};
+
+// ── Excel export ─────────────────────────────────────────────────────────────
+window.exportExcel = function() {
+  if (!STATE.parsed) return;
+  const { header: h, status: s, duty: d, manifest: mf, container, oocInfo, exRates, invoices, items, verification: v } = STATE.parsed;
+
+  // Summary sheet
+  const summary = [
+    ['ICEGATE OOC Bill of Entry — Parsed Data'], [],
+    ['PART I — HEADER'],
+    ['Port Code', h.portCode||''], ['Port', h.portName||''],
+    ['BE Number', h.beNo||''], ['BE Date', h.beDate||''],
+    ['BE Type', h.beType||''], ['IEC/Branch', h.iec||''],
+    ['GSTIN', h.gstin||''], ['CB Code', h.cbCode||''],
+    ['Invoices', h.invCount||''], ['Items', h.itemCount||''],
+    ['Packages', h.pkg||''], ['GW (KGS)', h.gw||''], [],
+    ['A. STATUS'],
+    ['13. Country of Origin', s.countryOrigin||''],
+    ['14. Country of Consignment', s.countryConsignment||''],
+    ['15. Port of Loading', s.portLoading||''],
+    ['16. Port of Shipment', s.portShipment||''], [],
+    ['C. DUTY SUMMARY'],
+    ['BCD', d.bcd||0], ['SWS', d.sws||0], ['IGST', d.igst||0],
+    ['14. Total Duty', d.totalDuty||0], ['17. Fine', d.fine||0],
+    ['18. Tot. Assess Value', d.totAssVal||''], ['19. Tot. Amount', d.totAmount||''], [],
+    ['D. MANIFEST'],
+    ['1. IGM No', mf.igmNo||''], ['2. IGM Date', mf.igmDate||''],
+    ['3. INW Date', mf.inwDate||''], ['6. MAWB No', mf.mawbNo||''],
+    ['7. MAWB Date', mf.mawbDate||''], ['10. PKG', mf.pkg||''], ['11. GW', mf.gw||''], [],
+    ['J. CONTAINERS'], ['S.No','Type','Seal','Container Number'],
+    ...container.map(c => [c.sno, c.type, c.seal, c.containerNo]), [],
+    ['OOC'], ['OOC No', oocInfo.oocNo||''], ['OOC Date', oocInfo.oocDate||''], [],
+    ['EXCHANGE RATES'], ...Object.entries(exRates).map(([c,r]) => [`1 ${c} = INR`, r]), [],
+    ['VERIFICATION'],
+    ['Items Parsed', v.itemsFound], ['Items Expected', v.itemsExp||'—'],
+    ['Items Match', v.itemsOk===null?'N/A':v.itemsOk?'YES ✓':'NO ✗'],
+    ['Sum Assess Value', v.sumAV], ['Header Assess Value', v.headerAV||''],
+    ['Assess Val Match', v.avOk===null?'N/A':v.avOk?'YES ✓':'NO ✗'],
+    ['Sum Total Duty', v.sumTD], ['Header Total Duty', v.headerTD||''],
+    ['Duty Match', v.tdOk===null?'N/A':v.tdOk?'YES ✓':'NO ✗'],
+  ];
+
+  // Invoice totals
+  const invTotals = {};
+  items.forEach(it => {
+    if (!invTotals[it.invsno]) invTotals[it.invsno] = { av:0, td:0, cnt:0 };
+    invTotals[it.invsno].av  += it.assessValue;
+    invTotals[it.invsno].td  += it.totalDuty;
+    invTotals[it.invsno].cnt += 1;
+  });
+  const invSheet = [
+    ['S.No','Invoice No','Invoice Amount','Currency','Item Count','Assess Value (INR)','Total Duty (INR)'],
+    ...invoices.map(inv => {
+      const t = invTotals[inv.sno] || {av:0,td:0,cnt:0};
+      return [inv.sno, inv.invoiceNo, inv.invAmt, inv.currency, t.cnt, r2(t.av), r2(t.td)];
+    }),
+  ];
+
+  const itemSheet = [
+    ['Inv S.No','Item S.No','CTH','Item Description','Assess Value (INR)','Total Duty (INR)'],
+    ...items.map(it => [it.invsno, it.itemsn, it.cth, it.itemDescription, it.assessValue, it.totalDuty]),
+  ];
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(summary),   'Summary');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(invSheet),  'Invoices');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(itemSheet), 'Item Details');
+  XLSX.writeFile(wb, `OOC_BE${h.beNo||'export'}_${new Date().toISOString().slice(0,10)}.xlsx`);
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  UI WIRING
+// ─────────────────────────────────────────────────────────────────────────────
+function show(id) {
+  ['upload-screen','loader-screen','error-screen','dash-screen'].forEach(s => {
+    const el = document.getElementById(s);
+    el.style.display = s === id ? (s === 'upload-screen' || s === 'dash-screen' ? 'block' : 'flex') : 'none';
+  });
+}
+
+window.resetApp = function() {
+  STATE = { parsed:null, items:[], filteredItems:[], sortKey:'invsno', sortDir:1, page:1 };
+  document.getElementById('file-input').value = '';
+  show('upload-screen');
+};
+
+async function handleFile(file) {
+  if (!file || file.type !== 'application/pdf') {
+    document.getElementById('err-msg').textContent = 'Please upload a valid PDF file (.pdf)';
+    show('error-screen'); return;
+  }
+  show('loader-screen');
+  // Reset steps
+  ['read','header','manifest','invoices','items','verify'].forEach(s => setStep(s, ''));
+
+  try {
+    const parsed = await parseOOC(file);
+    STATE.parsed = parsed;
+    show('dash-screen');
+    renderDashboard(parsed, file.name);
+  } catch (e) {
+    console.error(e);
+    document.getElementById('err-msg').textContent =
+      e.message || 'Failed to parse the PDF. Please ensure it is an ICEGATE OOC document.';
+    show('error-screen');
+  }
+}
+
+// Drop zone
+const dz = document.getElementById('dropzone');
+dz.addEventListener('dragover',  e => { e.preventDefault(); dz.classList.add('drag'); });
+dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
+dz.addEventListener('drop', e => {
+  e.preventDefault(); dz.classList.remove('drag');
+  handleFile(e.dataTransfer.files[0]);
+});
+document.getElementById('file-input').addEventListener('change', e => handleFile(e.target.files[0]));
+</script>
+</body>
+</html>
